@@ -675,7 +675,9 @@ The scan report still uses the cumulative `scan.counts` (unchanged), so the post
 
 ### Test suite counts
 
-Backend `python3 -m pytest tests/` runs **509 tests** (uses the container: `docker exec jellysort python3 -m pytest`). Frontend `npm test` in `app/ui/react` runs **112 tests**. Keep both green after changes.
+Backend `python3 -m pytest tests/` runs **510 tests** (uses the container: `docker exec jellysort python3 -m pytest`). Frontend `npm test` in `app/ui/react` runs **168 tests**. Keep both green after changes.
+
+On a dev box without the container (host Python too new for the pinned `pydantic-core`), run the suite in the Dockerfile's base image: `docker run --rm -v "$PWD":/app -w /app <FROM digest> sh -c 'pip install -q -r requirements.txt pytest && python -m pytest tests/ -q'`. ~23 MCP tests then fail with HTTP 401 because the bind-mounted `.env` sets `JELLYSORT_MCP_TOKEN` — pre-existing test isolation gap, not a regression.
 
 ### Browse + retarget (smart correction UI)
 

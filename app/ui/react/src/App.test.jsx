@@ -162,6 +162,35 @@ describe('App integration', () => {
     expect(modal.closest('#confirmModal').querySelectorAll('.confirm-row').length).toBeGreaterThan(0)
   })
 
+  it('deletes the checked items of a non-skip group via the group Delete button', async () => {
+    renderApp()
+    await screen.findAllByText('Movie (2024)')
+    await screen.findByText('2 of 2 item(s) selected')
+
+    const deleteButtons = screen.getAllByRole('button', { name: 'Delete (1)' })
+    expect(deleteButtons.length).toBe(2)
+    await userEvent.click(deleteButtons[0])
+
+    await userEvent.click(await screen.findByRole('button', { name: 'Delete 1' }))
+
+    const del = fetch.mock.calls.find(([, o]) => (o?.method || '').toUpperCase() === 'DELETE')
+    expect(del).toBeTruthy()
+    expect(del[0]).toBe('/api/scans/current/items')
+    const body = JSON.parse(del[1].body)
+    expect(body.itemIds).toHaveLength(1)
+    expect(['c1', 'c2']).toContain(body.itemIds[0])
+  })
+
+  it('disables the group Delete button when nothing in the group is checked', async () => {
+    renderApp()
+    await screen.findAllByText('Movie (2024)')
+    await screen.findByText('2 of 2 item(s) selected')
+    for (const chk of document.querySelectorAll('.item-check:not(.skip-check)')) await userEvent.click(chk)
+    const buttons = [...document.querySelectorAll('.group-toolbar button.danger')].filter((b) => b.textContent === 'Delete')
+    expect(buttons.length).toBe(2)
+    buttons.forEach((b) => expect(b).toBeDisabled())
+  })
+
   it('hides the group Confirm while a path is edited and restores it after Update Paths', async () => {
     renderApp()
     await screen.findAllByText('Movie (2024)')

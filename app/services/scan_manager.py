@@ -419,16 +419,17 @@ class ScanManager:
         await move_executor.trigger_jellyfin_scans(self, updated_paths)
 
     async def delete_items(self, scan_id: str, item_ids: list[str]) -> ScanPlan:
-        result = await scan_orchestrator.delete_items(self, scan_id, item_ids)
-        # Persist singleton after delete
         try:
-            from app.services.scan_history import save_singleton
+            return await scan_orchestrator.delete_items(self, scan_id, item_ids)
+        finally:
+            # Persist even on partial failure so already-deleted rows survive a restart.
+            try:
+                from app.services.scan_history import save_singleton
 
-            if self._current_scan:
-                save_singleton(self._current_scan, self._config.report_dir)
-        except Exception:
-            pass
-        return result
+                if self._current_scan:
+                    save_singleton(self._current_scan, self._config.report_dir)
+            except Exception:
+                pass
 
     def delete_scan(self) -> None:
         self._current_scan = None

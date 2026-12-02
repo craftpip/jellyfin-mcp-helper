@@ -1410,3 +1410,78 @@ def test_confirm_duplicate_ids_reports_already_confirmed(tmp_path) -> None:
         assert "already confirmed" in exc_info.value.detail
 
     asyncio.run(run_test())
+
+
+def test_delete_items_partial_failure_keeps_and_persists_successful_deletes(tmp_path, monkeypatch) -> None:
+    """A failing unlink must not abort the batch or drop earlier deletes on the floor."""
+    from pathlib import Path as _Path
+
+    from fastapi import HTTPException
+
+    from app.services.scan_history import load_singleton
+
+    downloads = tmp_path / "downloads" / "Show Name"
+    downloads.mkdir(parents=True)
+    ok_file = downloads / "Show Name - S01E01.mkv"
+    bad_file = downloads / "Show Name - S01E02.mkv"
+
+    manager = ScanManager(
+        AppConfig(
+            paths=PathsConfig(
+                downloadRoots=[str(tmp_path / "downloads")],
+                seriesRoots={"default": str(tmp_path / "series")},
+            ),
+            model=ModelConfig(),
+            log_dir=tmp_path,
+            report_dir=tmp_path,
+        )
+    )
+
+    real_unlink = _Path.unlink
+
+    def flaky_unlink(self, *args, **kwargs):
+        if self.name == bad_file.name:
+            raise PermissionError("denied")
+        return real_unlink(self, *args, **kwargs)
+
+    monkeypatch.setattr(_Path, "unlink", flaky_unlink)
+
+    async def run_test() -> None:
+        scan = await manager.create_scan(ScanRequest())
+        while scan.status == "running":
+            await asyncio.sleep(0)
+        ok_file.write_bytes(b"a")
+        bad_file.write_bytes(b"b")
+        scan.items = [
+            ScannedItem(
+                confirmId=cid,
+                sourcePath=str(path),
+                name=path.name,
+                item_type="series",
+                confidence=1.0,
+                reason="test",
+                target_path=str(tmp_path / "series" / "Show Name" / "Season 01" / path.name),
+                action="move",
+            )
+            for cid, path in (("e1", ok_file), ("e2", bad_file))
+        ]
+        scan.counts.series = 2
+
+        with pytest.raises(HTTPException) as exc:
+            await manager.delete_items(scan.scan_id, ["e1", "e2"])
+        assert exc.value.status_code == 500
+        assert "failed to delete 1" in exc.value.detail
+
+        assert not ok_file.exists()
+        assert bad_file.exists()
+        by_id = {i.confirm_id: i for i in scan.items}
+        assert by_id["e1"].confirmed is True and by_id["e1"].action == "skip"
+        assert by_id["e2"].confirmed is False and by_id["e2"].action == "move"
+        assert scan.counts.series == 1
+
+        saved = load_singleton(tmp_path)
+        assert saved is not None
+        saved_by_id = {i.confirm_id: i for i in saved.items}
+        assert saved_by_id["e1"].confirmed is True
+
+    asyncio.run(run_test())

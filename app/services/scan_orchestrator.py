@@ -914,13 +914,18 @@ async def delete_items(manager, scan_id: str, item_ids: list[str]):
             detail="No matching unconfirmed move/replace/skip items found for the given itemIds.",
         )
     deleted: list[str] = []
+    failures: list[str] = []
     for item in selected:
         source_path = Path(item.source_path)
         if source_path.exists():
             try:
                 source_path.unlink()
             except OSError as exc:
-                raise HTTPException(status_code=500, detail=f"Failed to delete source file: {exc}") from exc
+                # Keep going: earlier deletions are already on disk and must
+                # still be recorded (and persisted by the caller), or a restart
+                # resurrects them as "Source missing" rows.
+                failures.append(f"{source_path.name}: {exc}")
+                continue
         was_actionable = item.action in ("move", "replace")
         item.action = "skip"
         item.reason = "Source file deleted by user"
@@ -936,4 +941,9 @@ async def delete_items(manager, scan_id: str, item_ids: list[str]):
         deleted.append(item.source_path)
         manager._cleanup_empty_parents(source_path)
     logger.info("Scan %s deleted %d source file(s): %s", scan_id, len(deleted), deleted)
+    if failures:
+        raise HTTPException(
+            status_code=500,
+            detail=f"Deleted {len(deleted)} file(s); failed to delete {len(failures)}: " + "; ".join(failures[:5]),
+        )
     return scan

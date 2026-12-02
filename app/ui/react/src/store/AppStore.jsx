@@ -1242,22 +1242,32 @@ export function AppStoreProvider({ children }) {
     }
   }
 
-  async function deleteSelectedSkipped(gi) {
+  // Delete the source files of the checked rows in one group (any action:
+  // move / replace / skip). Backend `delete_items` unlinks each unconfirmed
+  // source, marks the row a locked "deleted by user" skip and prunes empty
+  // parent folders.
+  async function deleteSelectedInGroup(gi) {
     const group = stateRef.current.reportGroups?.[gi]
     if (!group) return
-    const ids = group.items.filter((i) => stateRef.current.selectedIds.includes(i.confirmId)).map((i) => i.confirmId)
-    if (!ids.length) {
-      toast('Select at least one skipped item to delete', 'info')
+    const picked = group.items.filter(
+      (i) => stateRef.current.selectedIds.includes(i.confirmId) && !i.confirmed
+    )
+    if (!picked.length) {
+      toast('Select at least one item in this group to delete', 'info')
       return
     }
     if (stateRef.current.confirmActive) {
       toast('Wait for the current move to finish first', 'info')
       return
     }
+    const ids = picked.map((i) => i.confirmId)
+    const names = picked.map((i) => i.sourceName || i.sourcePath || '').filter(Boolean)
+    const shown = names.slice(0, 8).join('\n') + (names.length > 8 ? `\n… and ${names.length - 8} more` : '')
     const ok = await confirmDialog({
       title: 'Delete source files?',
-      message: `Delete ${ids.length} source file(s) permanently? This cannot be undone.`,
-      confirmLabel: 'Delete',
+      message: `Delete ${ids.length} source file(s) from "${group.title}" permanently? This cannot be undone.`,
+      detail: shown,
+      confirmLabel: 'Delete ' + ids.length,
       danger: true,
     })
     if (!ok) return
@@ -1266,12 +1276,17 @@ export function AppStoreProvider({ children }) {
         scanId: stateRef.current.scanId,
         itemIds: ids,
       })
-      log('Deleted ' + ids.length + ' skipped source file(s)', 'good')
-      toast('Deleted ' + ids.length + ' skipped file(s)', 'good')
+      dispatch({
+        type: 'SET_SELECTION',
+        selectedIds: stateRef.current.selectedIds.filter((id) => !ids.includes(id)),
+      })
+      log('Deleted ' + ids.length + ' source file(s) from ' + group.title, 'good')
+      toast('Deleted ' + ids.length + ' file(s)', 'good')
       fetchReport()
     } catch (e) {
       log('Delete error: ' + e.message, 'err')
       toast('Delete error: ' + e.message, 'err')
+      fetchReport() // partial deletes still changed the report
     }
   }
 
@@ -1502,7 +1517,8 @@ export function AppStoreProvider({ children }) {
     setTransferMinimized,
     dismissTransfer,
     deleteSourceItem,
-    deleteSelectedSkipped,
+    deleteSelectedInGroup,
+    deleteSelectedSkipped: deleteSelectedInGroup,
     openBrowse,
     closeBrowse,
     retargetItem,

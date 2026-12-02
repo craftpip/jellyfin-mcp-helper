@@ -228,6 +228,9 @@ function ReportGroup({ gid, gi, group, expanded, visibleItems, matchedIds, query
   const hasPathEdits = group.items.some(
     (i) => ((i._liveTarget || i.targetPath) || '').trim() !== ((i.originalTarget || i.targetPath) || '').trim()
   )
+  const selectedInGroup = group.items.filter(
+    (i) => state.selectedIds.includes(i.confirmId) && !i.confirmed
+  ).length
   const allChecked =
     group.items.length > 0 &&
     group.items.every((i) => state.selectedIds.includes(i.confirmId))
@@ -268,17 +271,30 @@ function ReportGroup({ gid, gi, group, expanded, visibleItems, matchedIds, query
             </a>
           )}
           {skipOnly ? (
-            <button className="danger small" style={{ marginLeft: '8px' }} onClick={() => actions.deleteSelectedSkipped(gi)}>
+            <button className="danger small" style={{ marginLeft: '8px' }} onClick={() => actions.deleteSelectedInGroup(gi)}>
               Delete Selected
             </button>
-          ) : hasPathEdits ? (
-            <button className="primary small" style={{ marginLeft: '8px' }} onClick={() => actions.applyGroupTargetEdits(gi)}>
-              Update Paths
-            </button>
           ) : (
-            <button className="warn small" onClick={() => actions.confirmGroup(gi)}>
-              Confirm
-            </button>
+            <>
+              {hasPathEdits ? (
+                <button className="primary small" style={{ marginLeft: '8px' }} onClick={() => actions.applyGroupTargetEdits(gi)}>
+                  Update Paths
+                </button>
+              ) : (
+                <button className="warn small" onClick={() => actions.confirmGroup(gi)}>
+                  Confirm
+                </button>
+              )}
+              <button
+                className="danger small"
+                style={{ marginLeft: '8px' }}
+                disabled={selectedInGroup === 0}
+                onClick={() => actions.deleteSelectedInGroup(gi)}
+                title="Permanently delete the checked source files in this group"
+              >
+                Delete{selectedInGroup > 0 ? ' (' + selectedInGroup + ')' : ''}
+              </button>
+            </>
           )}
         </div>
         <table className="report-table">
